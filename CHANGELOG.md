@@ -16,6 +16,12 @@
   for `iff.toml` from its elements, ionized surfaces included. Checked atom
   by atom against the IFF 1.5 silica database (8 models, Q2 to Q4, 0 to 50 %
   ionization): types, charges, bond and angle counts all match.
+- `AtomicSystem.to_ovito()`: an OVITO pipeline of the system, to render
+  images from a script. It carries the cell and its origin, the bonds of the
+  topology (half-bonds across cell faces), the type labels drawn with the
+  radius and color of their element, and the `Charge`, `Element` and
+  `Molecule Identifier` properties. Needs the `ovito` module, which stays
+  optional.
 
 ### Fixed
 

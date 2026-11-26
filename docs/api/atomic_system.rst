@@ -66,6 +66,7 @@ Input/Output
    AtomicSystem.from_mda
    AtomicSystem.from_pmg
    AtomicSystem.to_mda
+   AtomicSystem.to_ovito
    AtomicSystem.to_pmg
    AtomicSystem.write
 

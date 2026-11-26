@@ -315,6 +315,31 @@ Convert to a `MDAnalysis Universe <https://userguide.mdanalysis.org/stable/unive
    for ts in u.trajectory:
        print(ts.frame, ts.positions.shape)
 
+To OVITO
+^^^^^^^^
+
+For publication images, convert to an `OVITO <https://www.ovito.org/>`_
+pipeline (needs ``pip install ovito``). cemd provides the scene: bonds from
+the topology, atoms drawn as their element whatever their force-field label,
+and charges, elements and molecules as properties. The camera, slices and
+renderer are set with OVITO's own API:
+
+.. code-block:: python
+
+   from ovito.modifiers import SelectTypeModifier, DeleteSelectedModifier
+   from ovito.vis import TachyonRenderer, Viewport
+
+   pipeline = system.to_ovito()
+   # Hide every hydrogen, whatever its type label
+   pipeline.modifiers.append(SelectTypeModifier(property="Element", types={"H"}))
+   pipeline.modifiers.append(DeleteSelectedModifier())
+   pipeline.add_to_scene()
+
+   vp = Viewport(type=Viewport.Type.Ortho, camera_dir=(0, 1, 0))
+   vp.zoom_all(size=(1600, 1200))
+   vp.render_image(size=(1600, 1200), filename="system.png",
+                   renderer=TachyonRenderer(ambient_occlusion=True))
+
 To Pymatgen
 ^^^^^^^^^^^
 

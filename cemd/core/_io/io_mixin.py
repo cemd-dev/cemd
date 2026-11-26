@@ -250,6 +250,66 @@ class IOMixin:
 
         return universe
 
+    def to_ovito(self) -> Any:
+        """Convert to an OVITO pipeline, ready to render or to modify.
+
+        cemd hands OVITO what only it knows and leaves the scene to the
+        caller: camera, slices, renderer and image size are OVITO's API.
+        Needs the ``ovito`` Python module (``pip install ovito``, or the
+        conda package from conda.ovito.org).
+
+        The pipeline's data holds:
+
+        - the cell, with its origin, periodic in all three directions;
+        - one particle type per atom type, keeping its force-field label but
+          drawn with the radius of its element (OVITO's defaults) and the
+          color of its element (the same palette as :meth:`view`);
+        - the bonds of the topology, not a distance cutoff, with their
+          types; a bond across a cell face is drawn as two half-bonds;
+        - the per-atom properties ``Particle Identifier`` (the atom ids),
+          ``Charge``, ``Element`` (typed, so ``SelectTypeModifier(
+          property="Element", types={"O"})`` picks every oxygen) and
+          ``Molecule Identifier`` (the bonded fragments, numbered from 1).
+
+        Returns
+        -------
+        ovito.pipeline.Pipeline
+            A pipeline on a :class:`~ovito.pipeline.StaticSource`, not yet
+            added to the scene.
+
+        Raises
+        ------
+        ImportError
+            If the ``ovito`` module is not installed.
+
+        Examples
+        --------
+        >>> from ovito.modifiers import SliceModifier
+        >>> from ovito.vis import TachyonRenderer, Viewport
+        >>> pipeline = system.to_ovito()
+        >>> pipeline.modifiers.append(
+        ...     SliceModifier(normal=(0, 1, 0), distance=20.0, slab_width=14.0)
+        ... )
+        >>> pipeline.add_to_scene()
+        >>> vp = Viewport(type=Viewport.Type.Ortho, camera_dir=(0, 1, 0))
+        >>> vp.zoom_all(size=(1600, 1200))
+        >>> vp.render_image(
+        ...     size=(1600, 1200),
+        ...     filename="side.png",
+        ...     renderer=TachyonRenderer(ambient_occlusion=True),
+        ... )
+
+        A type keeps its label, so it can be restyled on the pipeline's
+        source, for instance to tell water oxygens from the mineral's:
+
+        >>> types = pipeline.source.data.particles_.particle_types_
+        >>> ow = types.type_by_name_("Ow")
+        >>> ow.color, ow.radius = (0.45, 0.65, 0.95), 0.6
+        """
+        from .._view.ovito_scene import to_ovito
+
+        return to_ovito(self)
+
     def to_pmg(self) -> Any:
         """Convert to Pymatgen Structure.
 
