@@ -16,6 +16,7 @@
 #
 
 import datetime
+import warnings
 from typing import Any, TextIO
 
 import numpy as np
@@ -1200,6 +1201,16 @@ class LAMMPSWriter(BaseWriter):
         # Ensure atom_types exists and is not empty
         if not hasattr(system, "atom_types") or not system.atom_types:
             return
+
+        unknown = system.types_without_mass()
+        if unknown:
+            warnings.warn(
+                f"No mass known for atom types {unknown}: 1.0 is written in the "
+                "Masses section. Set them with `set_masses`, or assign a force "
+                "field whose atom types give their element.",
+                category=UserWarning,
+                stacklevel=4,
+            )
 
         # Determine formatting mode (numeric IDs vs string labels)
         use_numeric_ids = oldstyle or not isinstance(system.atom_types[0], str)

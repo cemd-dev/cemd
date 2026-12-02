@@ -26,6 +26,7 @@ import numpy as np
 
 from ..forcefield.forcefield_database import ForceFieldDatabase
 from ..forcefield.models import LJParams
+from .._constants import MASSES_DICT
 from ._format import canonical_ff_type
 
 # Below this absolute total charge, a system is considered charge-neutral;
@@ -1116,6 +1117,17 @@ class ForceFieldMixin:
             if atom_type:
                 if atom_type.mass is not None:
                     masses_update[sys_type] = atom_type.mass
+                elif (
+                    sys_type not in self._masses
+                    and sys_type not in MASSES_DICT
+                    and atom_type.element in MASSES_DICT
+                ):
+                    # No database carries per-type masses: a type whose name
+                    # is not an element symbol (IFF `o_silica_siloxide`...)
+                    # takes the mass of its element, instead of the 1.0
+                    # fallback of `AtomicSystem.masses`. A mass the system
+                    # already has (united atoms, a topology file) is kept.
+                    masses_update[sys_type] = MASSES_DICT[atom_type.element]
                 # Guarded like the mass: a force field that defines no
                 # per-type charge (GROMOS, the CHARMM Interface files)
                 # reports None, and applying that as 0.0 silently wiped the

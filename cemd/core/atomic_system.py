@@ -477,6 +477,21 @@ class AtomicSystem(EditMixin, IOMixin, TopologyMixin, ForceFieldMixin):
             }
         )
 
+    def types_without_mass(self) -> list[str | int]:
+        """Return the atom types whose mass is unknown.
+
+        Their mass is neither set (`set_masses`, a force field, the input
+        file) nor deducible from the type name (an element symbol), so
+        :attr:`masses` falls back to 1.0 for them.
+        """
+        return [
+            t
+            for t in self.atom_types
+            if t not in self._masses
+            and str(t) not in self._masses
+            and t not in MASSES_DICT
+        ]
+
     @property
     def charges(self) -> dict[str | int, float]:
         """

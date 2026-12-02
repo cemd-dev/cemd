@@ -512,3 +512,70 @@ def test_set_charges_leaves_the_per_atom_charges_of_other_types(water_system):
         water_system.set_charges({"Ow": -0.8})
     assert water_system.atoms.loc[2, "charge"] == pytest.approx(0.35)
     assert water_system.atoms.loc[3, "charge"] == pytest.approx(0.45)
+
+
+# ---------------------------------------------------------------------------
+# Masses of atom types that are not element symbols
+# ---------------------------------------------------------------------------
+
+
+def _iff_silicate_system(masses=None):
+    atoms = pd.DataFrame(
+        {
+            "type": ["si_silica_siloxide", "o_silica_siloxide"],
+            "charge": [0.0, 0.0],
+            "x": [0.0, 1.6],
+            "y": [0.0, 0.0],
+            "z": [0.0, 0.0],
+        },
+        index=[1, 2],
+    )
+    return AtomicSystem(
+        {
+            "atoms": atoms,
+            "box": [10.0, 10.0, 10.0, 90.0, 90.0, 90.0],
+            "masses": masses or {},
+            "charges": {},
+        }
+    )
+
+
+def test_set_ff_from_database_gives_element_masses_to_named_types():
+    # Regression test: no database carries per-type masses, so a template
+    # whose types are IFF names (not element symbols) kept the 1.0 fallback
+    # and wrote it in the LAMMPS Masses section without any warning.
+    system = _iff_silicate_system()
+    assert set(system.types_without_mass()) == {
+        "si_silica_siloxide",
+        "o_silica_siloxide",
+    }
+
+    system.set_ff_keys(
+        atom={
+            "si_silica_siloxide": "iff.si_silica_siloxide",
+            "o_silica_siloxide": "iff.o_silica_siloxide",
+        }
+    )
+    system.set_ff_from_database()
+
+    assert system.masses["si_silica_siloxide"] == pytest.approx(28.0855, abs=1e-3)
+    assert system.masses["o_silica_siloxide"] == pytest.approx(15.999, abs=1e-2)
+    assert system.types_without_mass() == []
+
+
+def test_set_ff_from_database_keeps_masses_the_system_already_has():
+    system = _iff_silicate_system(masses={"o_silica_siloxide": 17.0})
+    system.set_ff_keys(
+        atom={
+            "si_silica_siloxide": "iff.si_silica_siloxide",
+            "o_silica_siloxide": "iff.o_silica_siloxide",
+        }
+    )
+    system.set_ff_from_database()
+    assert system.masses["o_silica_siloxide"] == pytest.approx(17.0)
+
+
+def test_lammps_writer_warns_on_unknown_masses(tmp_path):
+    system = _iff_silicate_system()
+    with pytest.warns(UserWarning, match="No mass known"):
+        system.write(tmp_path / "system.data")
