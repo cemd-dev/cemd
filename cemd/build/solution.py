@@ -424,7 +424,6 @@ class SolutionBuilder:
                     PackmolStructure(
                         structure=structure,
                         number=count,
-                        center=True,
                         inside_box=inside_box,
                     )
                 )
@@ -534,7 +533,6 @@ class SolutionBuilder:
                     PackmolStructure(
                         structure=structure,
                         number=count,
-                        center=True,
                         inside_sphere=inside_sphere,
                         above_plane=above_plane,
                     )

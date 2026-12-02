@@ -372,7 +372,6 @@ class GlassBuilder:
                     PackmolStructure(
                         structure=structure,
                         number=count,
-                        center=True,
                         inside_box=inside_box,
                     )
                 )

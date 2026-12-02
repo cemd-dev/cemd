@@ -124,7 +124,10 @@ class PackmolStructure:
         output = f"structure {structure_path}\n"
         output += f"  number {self.number}\n"
 
-        if self.center:
+        # `center` places the centre of the molecule at the `fixed` position; a free
+        # molecule is moved about its centre anyway. Packmol >= 21.2 rejects it
+        # without `fixed` (return code 171), older versions ignored it.
+        if self.center and self.fixed is not None:
             output += "  center\n"
 
         if self.fixed is not None:

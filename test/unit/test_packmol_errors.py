@@ -19,3 +19,11 @@ def test_failure_hint_says_nothing_about_the_version_when_it_is_recent(tmp_path)
     log.write_text("")
     with mock.patch.object(_packmol, "packmol_version", return_value=(21, 1, 0)):
         assert _packmol._packmol_failure_hint(log, uses_pbc=True) == ""
+
+
+def test_center_is_written_only_with_fixed():
+    # Packmol >= 21.2 rejects `center` without `fixed` (return code 171)
+    free = _packmol.PackmolStructure("w.pdb", 3, center=True, inside_box=(0, 0, 0, 10, 10, 10))
+    assert "center" not in free.to_input("w.pdb")
+    fixed = _packmol.PackmolStructure("s.pdb", 1, center=True, fixed=(5, 5, 5, 0, 0, 0))
+    assert "  center\n" in fixed.to_input("s.pdb")
