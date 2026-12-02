@@ -197,7 +197,6 @@ def cgenff_molecule(smiles: str, seed: int = 0, optimize: bool = True):
     def frame(rows, kind):
         if not rows:
             return None
-        n = len(rows[0])
         records = []
         for idx in rows:
             tt = tuple(types[i] for i in idx)
@@ -218,10 +217,10 @@ def cgenff_molecule(smiles: str, seed: int = 0, optimize: bool = True):
     bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
     angles = [(i, j, k) for j in adj for i, k in combinations(adj[j], 2)]
     dihedrals = [
-        (i, j, k, l)
+        (i, j, k, m)
         for j, k in bonds
         for i in adj[j] if i != k
-        for l in adj[k] if l != j and l != i
+        for m in adj[k] if m != j and m != i
     ]
 
     coords = atoms[["x", "y", "z"]].to_numpy()

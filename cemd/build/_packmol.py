@@ -15,6 +15,8 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #
 
+import functools
+import re
 import shutil
 import subprocess
 import tempfile
@@ -675,6 +677,46 @@ def _wait_for_packmol(process: subprocess.Popen, cancel: threading.Event | None)
             pass
 
 
+# Version from which Packmol accepts the `pbc` keyword (periodic boundaries).
+PACKMOL_PBC_VERSION = (20, 15, 0)
+
+
+@functools.lru_cache(maxsize=1)
+def packmol_version() -> tuple[int, ...] | None:
+    """Version of the `packmol` on the PATH, read from its banner; None if unknown."""
+    try:
+        out = subprocess.run(
+            ["packmol"], input=b"", capture_output=True, timeout=30
+        ).stdout.decode(errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"Version\s+(\d+)\.(\d+)(?:\.(\d+))?", out)
+    if match is None:
+        return None
+    return tuple(int(g or 0) for g in match.groups())
+
+
+def _packmol_failure_hint(log_path: Path, uses_pbc: bool) -> str:
+    """Packmol's own error lines, and the version problem if that is the cause."""
+    hint = ""
+    try:
+        lines = log_path.read_text(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    errors = [line.strip() for line in lines if "ERROR" in line.upper()]
+    if errors:
+        hint += " Packmol says: " + " / ".join(errors[:3])
+    version = packmol_version()
+    if uses_pbc and version is not None and version < PACKMOL_PBC_VERSION:
+        hint += (
+            f" This input uses periodic boundaries (`pbc`), which need Packmol >= "
+            f"{'.'.join(map(str, PACKMOL_PBC_VERSION))}; the packmol on the PATH is "
+            f"{'.'.join(map(str, version))} (Ubuntu 24.04 ships 20.14.3). Install a "
+            "recent one: https://github.com/m3g/packmol/releases"
+        )
+    return hint
+
+
 def run_packmol(
     packmol: PackmolInput,
     output_path: str | Path | None = None,
@@ -751,14 +793,15 @@ def run_packmol(
 
         # Started directly rather than through a shell, so that kill()
         # reaches Packmol itself and not only the shell around it.
-        with packmol_input_file.open("rb") as stdin:
+        packmol_log = tmp_path / "packmol.log"
+        with packmol_input_file.open("rb") as stdin, packmol_log.open("wb") as log:
             process = subprocess.Popen(
                 ["packmol"],
                 stdin=stdin,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
             )
-        returncode = _wait_for_packmol(process, cancel)
+            returncode = _wait_for_packmol(process, cancel)
 
         # Packmol reports a dense-but-usable packing ("ended without perfect
         # packing") with a non-zero status, while still writing the best
@@ -768,6 +811,7 @@ def run_packmol(
         if not pdb_output_file.exists():
             raise RuntimeError(
                 f"Packmol failed with return code {returncode} and produced no output."
+                + _packmol_failure_hint(packmol_log, uses_pbc=packmol.pbc is not None)
             )
 
         if returncode != 0:

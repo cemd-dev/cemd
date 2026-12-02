@@ -24,9 +24,9 @@ from typing import Any
 
 import numpy as np
 
+from .._constants import MASSES_DICT
 from ..forcefield.forcefield_database import ForceFieldDatabase
 from ..forcefield.models import LJParams
-from .._constants import MASSES_DICT
 from ._format import canonical_ff_type
 
 # Below this absolute total charge, a system is considered charge-neutral;

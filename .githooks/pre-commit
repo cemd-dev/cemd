@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Lint the staged Python files with ruff before each commit, as the CI does (Tests / ruff),
+# so a lint error is caught here instead of failing the run after the push.
+# Enabled once per clone with:  git config core.hooksPath .githooks
+# Skip once with:               git commit --no-verify
+set -u
+mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- 'cemd/*.py' 'test/*.py')
+[ ${#files[@]} -eq 0 ] && exit 0
+
+if command -v ruff >/dev/null 2>&1; then
+    RUFF=(ruff)
+elif [ -x "${CONDA_PREFIX:-}/bin/ruff" ]; then
+    RUFF=("$CONDA_PREFIX/bin/ruff")
+elif [ -x "$HOME/miniconda3/envs/cemd/bin/ruff" ]; then
+    RUFF=("$HOME/miniconda3/envs/cemd/bin/ruff")
+elif python3 -m ruff --version >/dev/null 2>&1; then
+    RUFF=(python3 -m ruff)
+else
+    echo "pre-commit: ruff not found, lint skipped (pip install ruff)." >&2
+    exit 0
+fi
+
+if ! "${RUFF[@]}" check "${files[@]}"; then
+    echo >&2
+    echo "pre-commit: ruff found errors (the CI would fail). Fix them, e.g. with" >&2
+    echo "    ${RUFF[*]} check --fix ${files[*]}" >&2
+    echo "then 'git add' and commit again (or 'git commit --no-verify' to skip)." >&2
+    exit 1
+fi

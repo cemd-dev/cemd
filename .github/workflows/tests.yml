@@ -37,11 +37,19 @@ jobs:
       # Packmol is a hard requirement of every builder: without it the
       # tests that shell out to it skip themselves, which would leave the
       # integration paths -- the ones that broke most often -- unchecked.
+      # Built from source: the builders use periodic boundaries (`pbc`),
+      # which need Packmol >= 20.15, and Ubuntu 24.04 only packages 20.14.3
+      # (it refuses the input with return code 171).
       - name: Install Packmol
+        env:
+          PACKMOL_VERSION: "21.2.3"
         run: |
           sudo apt-get update
-          sudo apt-get install -y packmol
-          packmol -h < /dev/null | head -3 || true
+          sudo apt-get install -y gfortran
+          curl -sSL "https://github.com/m3g/packmol/archive/refs/tags/v${PACKMOL_VERSION}.tar.gz" | tar xz
+          make -C "packmol-${PACKMOL_VERSION}"
+          sudo install "packmol-${PACKMOL_VERSION}/packmol" /usr/local/bin/packmol
+          packmol < /dev/null | grep -m1 Version
 
       # libgl and the xkb libraries are what Qt and VTK link against; the
       # GUI smoke test runs on the offscreen platform but still needs them
