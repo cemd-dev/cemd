@@ -813,13 +813,14 @@ class AtomicSystem(EditMixin, IOMixin, TopologyMixin, ForceFieldMixin):
         float
             Total mass calculated from atomic types and counts.
         """
-        # See the comment in `total_charge` about the str/raw-dtype mismatch.
-        counts = self.atoms["type"].astype(str).value_counts()
-        total_mass = sum(
-            counts.get(atype, 0) * self.masses.get(atype, 0.0)
-            for atype in self.atom_types
-        )
-        return total_mass
+        # Counted on the types as stored, then keyed as strings like
+        # `masses`: the column may hold ints where the keys are str. One
+        # pass over the atoms and one `masses`: the per-type lookup used to
+        # rebuild `masses`, and with it the list of types, for every type,
+        # each time a full scan of the atoms.
+        masses = self.masses
+        counts = self.atoms["type"].value_counts()
+        return float(sum(n * masses.get(str(t), 0.0) for t, n in counts.items()))
 
     @property
     def density(self) -> float:
