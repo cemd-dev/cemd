@@ -19,3 +19,13 @@ Advanced builders for creating and modifying complex structures.
    cemd.build.GlassBuilder
    cemd.build.CSHBuilder
    cemd.build.AFBuilder
+
+Molecules
+---------
+Organic molecules typed and parametrized from their SMILES.
+
+.. autosummary::
+   :toctree: generated/
+   :nosignatures:
+
+   cemd.build.cgenff.cgenff_molecule

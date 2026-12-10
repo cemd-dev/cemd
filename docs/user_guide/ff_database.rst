@@ -8,8 +8,9 @@ Force Field Database
 cemd ships a database of force fields for cementitious and geological
 materials, their pore solutions and water. Each model is a TOML file in
 ``cemd/forcefield/db/`` (see :ref:`ff-models`), loaded together with the
-original INTERFACE force field files (IFF v1.5, CHARMM and CVFF forms) and the
-GROMOS 54A7 library used for organic molecules.
+original INTERFACE force field files (IFF v1.5, CHARMM and CVFF forms), and,
+for organic molecules, CGenFF 4.6 with the CHARMM36 ions and the GROMOS 54A7
+library.
 
 Every parameter comes with the reference it was taken from, and every file has
 been checked against its source paper (tables of the article or of its
@@ -28,10 +29,14 @@ supporting information). The database covers:
 - **Ions and water**: ClayFF ions, Joung-Cheatham alkali/halide ions for each
   water model (``joung2008``), scaled-charge ions and sulfate (``madrid2019``),
   and the water models SPC, SPC/E, SPC/Fw, TIP3P, TIP4P-Ew and TIP4P/2005.
+- **Organic molecules**: CGenFF 4.6 (``cgenff``), with the CHARMM TIP3P water
+  and ions (``charmm36_ions``), see :ref:`ff-cgenff`; GROMOS 54A7.
 
 Supported functional forms: Lennard-Jones 12-6 and Buckingham pair terms;
-harmonic, Morse and class2 bonds; harmonic and class2 angles; harmonic and
-distance impropers, with the class2 cross terms.
+harmonic, Morse and class2 bonds; harmonic, class2 and CHARMM (Urey-Bradley)
+angles; harmonic, class2 and CHARMM dihedrals, multi-term ones included;
+harmonic and distance impropers; the class2 cross terms; CHARMM special 1-4
+Lennard-Jones and NBFIX pairs.
 
 Programmatic Access
 -------------------
@@ -313,6 +318,52 @@ Notes on specific models
 - Not included, because cemd has no core-shell model or n-m potentials yet:
   Cement FF (Galmarini 2013) and ERICA FF (Valavi et al. 2022), as well as the
   reactive ReaxFF parameter sets.
+
+.. _ff-cgenff:
+
+Organic molecules with CGenFF
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:func:`~cemd.build.cgenff.cgenff_molecule` builds an organic molecule from
+its SMILES, with CGenFF atom types, charges and parameters. It needs RDKit.
+
+.. code-block:: python
+
+   from cemd.build.cgenff import cgenff_molecule
+
+   # Methoxyethyl isobutyrate: an ester next to an ether chain
+   molecule = cgenff_molecule("CC(C)C(=O)OCCOC")
+   molecule.write("molecule.data")
+
+The types and charges are those of the CGenFF model compounds, by charge
+groups, so they need no CGenFF program. Only alkanes, carboxylates, carboxylic
+esters and ethers are handled: enough for comb polymers such as the
+methacrylate PCE superplasticizers. Any other atom raises an error rather
+than being typed by guesswork.
+
+CGenFF 4.6 lacks a few bonded terms for these molecules (the quaternary
+carbon of a methacrylate backbone, an ester oxygen next to an ether chain, a
+torsion of the butanoate chain).
+They are taken from the closest type, as the CGenFF program does, with a
+warning, and listed in ``molecule.cgenff_analogies``.
+
+Run the data file with the CHARMM styles:
+
+.. code-block:: none
+
+   pair_style      lj/charmmfsw/coul/long 10.0 12.0
+   bond_style      harmonic
+   angle_style     charmm
+   dihedral_style  charmmfsw
+   improper_style  harmonic
+   special_bonds   lj/coul 0.0 0.0 0.0 dihedral yes
+
+``dihedral yes`` keeps the full 1-4 pair term for atoms three bonds apart
+that are not the ends of a dihedral (a mineral next to the molecule), while
+the dihedrals of the molecule add their own CHARMM 1-4 term. For the water
+and the ions around the molecule, use the CHARMM TIP3P and ions of
+``charmm36_ions``, whose NBFIX pairs correct the ion-carboxylate
+interactions.
 
 Writing the LAMMPS input
 ^^^^^^^^^^^^^^^^^^^^^^^^
