@@ -123,6 +123,10 @@ class PMGReader(BaseReader):
             if np.linalg.det(matrix) < 0:
                 matrix[2] *= -1
                 frac[:, 2] *= -1
+            # The flip leaves -f in (-1, 0]: the atoms sat one cell below
+            # the box along c (z from -20.8 to 0 in tob11a_hamid). Each
+            # site taken back into the cell is the same site.
+            frac = np.mod(frac, 1.0)
             permuted = Lattice(matrix)
             reindexed_abc = list(permuted.abc)
             reindexed_angles = list(permuted.angles)

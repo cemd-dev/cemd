@@ -93,6 +93,11 @@ def test_pmg_reader_reindex_preserves_crystal(monkeypatch, angles, perm):
         np.sort(original.distance_matrix, axis=None),
     )
 
+    # Every atom inside the box: the flip that keeps the cell right-handed
+    # put them one cell below it along c (z from -20.8 to 0 in tob11a_hamid).
+    frac = result.frac_coords
+    assert (frac > -1e-9).all() and (frac < 1 + 1e-9).all()
+
     # Same handedness: the structure is rotated, not mirrored
     def signed_volume(pos):
         return np.linalg.det(pos[1:4] - pos[0])
@@ -100,6 +105,18 @@ def test_pmg_reader_reindex_preserves_crystal(monkeypatch, angles, perm):
     assert signed_volume(
         topology["atoms"][["x", "y", "z"]].to_numpy()
     ) == pytest.approx(signed_volume(original.cart_coords))
+
+
+def test_tobermorite_cif_atoms_are_inside_the_box():
+    # Its axes are reindexed with an odd permutation ([0, 2, 1]): the atoms
+    # came out at z from -20.8 to 0, below a box drawn from 0 up.
+    from cemd.build.cement_hydrates.hydrates import STRUCTURES_DIR
+
+    with pytest.warns(UserWarning, match="Axes reindexed"):
+        system = AtomicSystem.from_file(STRUCTURES_DIR / "tob11a_hamid.cif")
+    z = system.atoms["z"]
+    assert z.min() >= -1e-6
+    assert z.max() < system.box[2]
 
 
 @pytest.mark.parametrize("refine", [False, True])
