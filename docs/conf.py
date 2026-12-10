@@ -226,6 +226,9 @@ html_favicon = "../cemd/gui/icons/cemd.svg"
 html_show_sourcelink = False
 
 html_static_path = ["_static"]
+# Copied as they are to the root of the site: the file by which Google
+# Search Console verifies that the site is ours.
+html_extra_path = ["_extra"]
 
 html_css_files = [
     "https://fonts.googleapis.com/icon?family=Material+Icons",
