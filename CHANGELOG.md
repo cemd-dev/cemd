@@ -2,153 +2,79 @@
 
 ## 0.4.0 — 2026-12-10
 
-### Added
-
-- A CEMD icon (a cement grain under a magnifying glass that shows its
-  atoms), used by the GUI window, the documentation's logo and favicon.
-- `cemd-gui --install-launcher`: adds CEMD with its icon to the
-  applications menu (Linux `.desktop` entry, Windows Start menu, macOS
-  `~/Applications/CEMD.app`), running the Python of the current
-  environment; `--uninstall-launcher` removes it. `python -m cemd.gui`
-  also opens the GUI. Tested on Linux; the Windows and macOS launchers are
-  experimental.
-- `cemd-gui` without the `gui` extra now says to install `cemd[gui]`
-  instead of failing on an `ImportError`.
-- **CGenFF 4.6** and the **CHARMM36 ions** (CHARMM TIP3P and ions with their
-  NBFIX), from the CHARMM36 toppar of July 2024, as the `cgenff` and
-  `charmm36_ions` models of the database. A CHARMM parser reads them:
-  Urey-Bradley angles, multi-term dihedrals, wildcard dihedrals and
-  impropers, special 1-4 LJ, NBFIX pairs. The LAMMPS writer writes these
-  forms (`angle_style charmm`, one dihedral type per cosine term, pair
-  lines with the 1-4 LJ) and the reader reads them back. Energies
-  cross-checked against ParmEd/OpenMM to 1e-4 kcal/mol.
-- `cemd.build.cgenff.cgenff_molecule(smiles)`: an organic molecule typed
-  and parametrized with CGenFF, with additive group charges, for alkanes,
-  carboxylates, esters and ethers. Bonded terms missing from CGenFF are
-  taken by analogy and listed in `system.cgenff_analogies`.
-- `AtomicSystem.types_without_mass()`: the atom types whose mass is
-  unknown. Writing a LAMMPS data file warns about them, since 1.0 is
-  written for them.
-- INTERFACE FF, CVFF file: the `#equivalence` table is read and resolved at
-  lookup time (LJ, bonds, angles, torsions, impropers), so the types that
-  borrow the parameters of another one are complete: `ayt1`/`ayt2` (Al
-  defects of the silicate sheet), `oc24` (surface O of silica), `oy2`-`oy9`,
-  and the organic CVFF types (`c2`, `c3`, ...).
-- `iff.toml`: siloxide groups of silica (`si_silica_siloxide` +0.725,
-  `o_silica_siloxide` -0.9) and their Na+ counter-ion (`na_silica`), with
-  bonds and angles (Emami 2014).
-- `set_topology("iff_silica")` / `IFF_SILICA_RULES`: types and bonds silica
-  for `iff.toml` from its elements, ionized surfaces included. Checked atom
-  by atom against the IFF 1.5 silica database (8 models, Q2 to Q4, 0 to 50 %
-  ionization): types, charges, bond and angle counts all match.
-- `AtomicSystem.to_ovito()`: an OVITO pipeline of the system, to render
-  images from a script. It carries the cell and its origin, the bonds of the
-  topology (half-bonds across cell faces), the type labels drawn with the
-  radius and color of their element, and the `Charge`, `Element` and
-  `Molecule Identifier` properties. Needs the `ovito` module, which stays
-  optional.
-- GUI, Types View Manager: a **Style** menu -- *Ball and stick* (atoms at
-  0.3 x their van der Waals radius, with bonds), *Space filling* (full
-  radius, no bonds, and no bond search). The per-type radii are behind
-  *Edit radii per type*: a type takes by default the radius of the element
-  its mass identifies (`Ow` gets O's 1.52 Å, where an unknown name used to
-  get 1.0).
-
-### Changed
-
-- GUI: atoms are drawn as spheres sized in Å in the scene (GPU impostors),
-  not as points sized in pixels. They keep their proportions at any zoom,
-  so nothing has to be retuned each time the camera moves, and the *Atom
-  Scale* slider, there for that, is gone: a type drawn larger or smaller is
-  a matter of its radius.
-  Faster too: 500 000 atoms alone draw in ~30 ms a frame instead of ~180;
-  with their bonds, a still frame of a 500 000-atom C-S-H takes 134 ms
-  instead of 220. Selection halos now fit each atom instead of all taking
-  the largest one.
-- GUI: switching tabs no longer rebuilds the incoming view (bond search
-  included) nor resets its camera: each tab keeps its view, and only
-  catches up with display settings changed meanwhile. 3.1 s -> 0.4 s for
-  500 000 atoms.
-- GUI: a click selects the atom drawn under the mouse, the one in front,
-  by a ray cast against the spheres as drawn: 0.9 s -> 0.15 s for 500 000
-  atoms. It selects on release, and only if the mouse did not move, so
-  starting a rotation no longer selects an atom or clears the selection.
-- GUI: the view is drawn once per update instead of after every actor
-  added or removed (13 renders to open a structure, now 4).
-- GUI: bonds are drawn as cylinders sized in Å (GPU impostors, like the
-  atoms) at every system size. They were tubes up to 8000 bonds, then
-  lines sized in pixels that thickened or thinned against the atoms with
-  the zoom. 750 000 bonds draw in ~50 ms a frame instead of ~130.
-- GUI: the bond search runs one neighbour search per rule, among the atoms
-  of its two types and with its own cutoff, on every core: 1.7 s -> 0.4 s
-  for 500 000 atoms, the same bonds. A 500 000-atom C-S-H opens in 2.3 s
-  instead of 4.7, and takes 170 MB less memory.
-- `AtomicSystem.total_mass` (and `density`) counts the atoms once: it
-  rebuilt the list of types once per type.
-
-### Fixed
-
-- GUI: *Reset* in the Types View Manager read the default radii from a path
-  that does not exist and set every radius to 1.0 Å.
-- GUI: the desktop launcher (and any start without an activated conda
-  environment) failed on "Could not find the Qt platform plugin" when the
-  environment also holds Qt 5, whose `qt.conf` sits next to `python`.
-- LAMMPS writer: CHARMM dihedrals (`dihedral_style charmm`) were written
-  with their phase as +1/-1, which LAMMPS reads in degrees: a phase of 180°
-  was written -1°. It is now written 0 or 180. Data files written by
-  earlier versions are still read correctly.
-- `set_ff_from_database` left at 1.0 the mass of atom types whose name is
-  not an element symbol (`o_silica_siloxide`, ...) when the system did not
-  already have it, as for a template without masses: no database carries
-  per-type masses, and 1.0 was written in the `Masses` section. They now
-  take the mass of their element; a mass already set is kept.
-- Packmol 21.2 stopped the solution and glass builders (return code 171):
-  they asked for `center` on molecules that are not fixed, which Packmol now
-  rejects and earlier versions ignored. When Packmol writes no output, the
-  error now quotes Packmol's own error lines, and names the version problem
-  for an input with `pbc` (Packmol >= 20.15 is needed).
-- CIF files whose axes are reindexed after refinement by an odd permutation
-  (the "Axes reindexed with mapping [0, 2, 1]" warning, as for
-  `tob11a_hamid.cif`): the atoms came out one cell below the box along c
-  (z from -20.8 to 0 for a box from 0 to 22.8 Å). They are now inside it.
-  `CSHBuilder` was not affected: it wraps the atoms back into the box.
-- `set_charges` (and so `set_ff_from_database`) reset the per-atom charges of
-  every type to one stored value per type, not only those of the types being
-  set: atoms of one type with different charges (IFF O next to an Al defect,
-  EEM charges) were overwritten.
-- INTERFACE FF, CVFF file: the charge read from the type comment is kept only
-  when the comment gives one value; environment-dependent ones (`oy1`, `sc4`,
-  `oc24`, ...) and lists (`ay1`) are now `None` instead of 0.0 or the first
-  value. Hydrogens without LJ (`ha1`, `hop`, `h*`, ...) are kept with
-  epsilon 0 instead of being reported missing.
-- INTERFACE FF, CHARMM file: types missing from the mass table (`AY1`, `AY2`,
-  `AYT1`, `AYT2`, `AC1`, ...) had mass 0, which `set_ff_from_database`
-  rejects; they now take their element's mass.
-
 ### Results to redo
 
 Results from earlier versions are wrong in these cases:
 
-- **INTERFACE FF systems written with the CHARMM file
-  (`charmm27_interface_v1_5.prm`)**: the 272 dihedrals with a phase of 180°
-  were written with a phase of -1°, which flips the sign of their torsion
-  term. Write the data file again.
-- **LAMMPS data files with a mass of 1.0 in their `Masses` section** for a
-  type that is not hydrogen: that type's mass was never set. Assign the
-  force field again and write the data file again; the dynamics, and
-  anything computed from it (diffusion, densities over time), are wrong.
-- **Systems read from a CIF with the "Axes reindexed" warning**, since
-  0.2.0, and then split or solvated (`Splitter`, Packmol regions) or
-  analysed by position along c: their atoms lay below the box. Read the
-  CIF again. `SurfaceBuilder` works from the CIF's own structure and was
-  not affected. LAMMPS itself maps the atoms back into a periodic box, so
-  a data file written straight from the CIF is right.
-- **Systems typed with `iff_cvff` types whose charges were taken from the
-  database**: `oy*`, `sc4`, `oc24`, `hoy`, `na+`, `ce1`, `oe1`, `he1` were
-  given 0.0. Set the charges from the topology or the typing rules.
-- **Systems mixing per-atom charges within a type** (EEM/ReaxFF charges,
-  hand-set charges) passed through `set_ff_from_database` or `set_charges`:
-  check that their charges were not flattened.
+- **INTERFACE FF systems written with the CHARMM file**
+  (`charmm27_interface_v1_5.prm`): the 272 dihedrals with a 180° phase were
+  written with -1°, which flips their torsion term. Write the data file
+  again.
+- **LAMMPS data files with a mass of 1.0** for a type that is not hydrogen:
+  that mass was never set, and the dynamics are wrong. Assign the force
+  field and write the data file again.
+- **Systems read from a CIF with the "Axes reindexed" warning** (since
+  0.2.0), then split, solvated or analysed along c: the atoms lay one cell
+  below the box. Read the CIF again. Data files written straight from the
+  CIF, `SurfaceBuilder` and `CSHBuilder` are not affected.
+- **`iff_cvff` types whose charges came from the database** (`oy*`, `sc4`,
+  `oc24`, `hoy`, `na+`, `ce1`, `oe1`, `he1`) got 0.0. Set the charges from
+  the topology or the typing rules.
+- **Per-atom charges within a type** (EEM/ReaxFF, hand-set) passed through
+  `set_ff_from_database` or `set_charges` may have been flattened.
+
+### Fixed
+
+- LAMMPS writer: CHARMM dihedral phases written in degrees (0/180), not
+  +1/-1; older files are still read correctly.
+- `set_ff_from_database` gives a type whose name is not an element symbol
+  the mass of its element instead of 1.0; a mass already set is kept.
+- CIF reader: atoms stay inside the box when the axes are reindexed.
+- `set_charges` only resets the charges of the types being set.
+- INTERFACE FF: environment-dependent charges of the CVFF file are `None`,
+  not 0.0; hydrogens without LJ are kept with epsilon 0; types missing from
+  the CHARMM mass table take their element's mass.
+- Packmol 21.2 no longer stops the solution and glass builders (`center` is
+  written only for fixed molecules); a failed run quotes Packmol's errors
+  and names a version too old for `pbc` (>= 20.15 needed).
+
+### Added
+
+- **CGenFF 4.6** (`cgenff`) and **CHARMM36 TIP3P and ions** (`charmm36_ions`,
+  with NBFIX), read by a new CHARMM parser: Urey-Bradley angles, multi-term
+  and wildcard dihedrals, special 1-4 LJ, NBFIX pairs. Written to and read
+  from LAMMPS; energies match ParmEd/OpenMM to 1e-4 kcal/mol.
+- `cemd.build.cgenff.cgenff_molecule(smiles)`: alkanes, carboxylates, esters
+  and ethers typed and charged for CGenFF; missing bonded terms taken by
+  analogy and listed in `system.cgenff_analogies`.
+- INTERFACE FF: the CVFF `#equivalence` table is resolved (`ayt1`, `ayt2`,
+  `oc24`, `oy2`-`oy9`, organic CVFF types); silica siloxide groups and their
+  Na+ in `iff.toml`; `set_topology("iff_silica")`, checked atom by atom
+  against the 8 IFF silica models.
+- `AtomicSystem.to_ovito()`: an OVITO pipeline with the cell, the topology
+  bonds, element colors and radii, charges and molecules (optional `ovito`).
+- `AtomicSystem.types_without_mass()`, and a warning when writing them.
+
+### Performance
+
+- `total_mass` and `density` count the atoms once.
+
+### GUI
+
+- Atoms and bonds drawn as spheres and cylinders sized in Å (GPU
+  impostors): same proportions at any zoom, so the *Atom Scale* slider is
+  gone. A **Style** menu: *Ball and stick* or *Space filling*; radii default
+  to the element's (*Edit radii per type*).
+- Faster on 500 000 atoms: a frame 220 -> 134 ms, opening 4.7 -> 2.3 s (and
+  170 MB less), bond search 1.7 -> 0.4 s, tab switch 3.1 -> 0.4 s (each tab
+  keeps its camera), click selection 0.9 -> 0.15 s.
+- A click selects the atom in front, on release, and only if the mouse did
+  not move: starting a rotation no longer changes the selection.
+- `cemd-gui --install-launcher` adds CEMD and its new icon to the
+  applications menu (tested on Linux; Windows and macOS experimental);
+  `cemd-gui` without the `gui` extra says what to install.
+- Fixed: *Reset* set every radius to 1.0 Å; the launcher failed on "Could
+  not find the Qt platform plugin" next to a Qt 5 install.
 
 ## 0.3.0 — 2026-11-13
 
