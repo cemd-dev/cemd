@@ -76,6 +76,8 @@ docs = [
     # it happened to be installed in the development environment.
     # >= 0.8 for the card-footer directive used on those pages.
     "sphinx-design>=0.8",
+    # sitemap.xml, so search engines find every page of the documentation.
+    "sphinx-sitemap",
 ]
 dev = [
     "pytest",

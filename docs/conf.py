@@ -128,7 +128,16 @@ extensions = [
     "sphinx.ext.githubpages",
     "sphinx_design",
     "numpydoc",
+    "sphinx_sitemap",
 ]
+
+# Where the documentation is served: the sitemap lists every page under it,
+# and the pages declare it as their canonical address. The scheme drops the
+# default language and version prefixes (/en/0.4.0/): there is one site.
+html_baseurl = "https://cemd-dev.github.io/cemd/"
+sitemap_url_scheme = "{link}"
+# Pages with nothing to index of their own.
+sitemap_excludes = ["search.html", "genindex.html", "py-modindex.html"]
 
 templates_path = ["_templates"]
 source_suffix = ".rst"
