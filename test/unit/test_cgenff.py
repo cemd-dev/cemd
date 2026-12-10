@@ -128,6 +128,19 @@ def test_pce_segment_is_complete_and_charged():
     assert analogues["CG2O2-CG301"] == "CG2O2-CG311"
 
 
+def test_butanoate_takes_its_missing_dihedral_by_analogy():
+    # CGenFF 4.6 has no CG2O3-CG321-CG321-CG331: butanoate used to fail,
+    # while acetate, propanoate and pentanoate went through.
+    from cemd.build.cgenff import cgenff_molecule
+
+    with pytest.warns(UserWarning, match="taken by analogy"):
+        s = cgenff_molecule("CCCC(=O)[O-]")
+    assert s.cgenff_analogies == [
+        ("dihedral", "CG2O3-CG321-CG321-CG331", "CG2O3-CG321-CG321-CG321")
+    ]
+    assert s.total_charge == pytest.approx(-1.0)
+
+
 def test_unsupported_chemistry_is_refused():
     from cemd.build.cgenff import cgenff_molecule
 

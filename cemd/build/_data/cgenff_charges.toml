@@ -39,12 +39,14 @@ version = "CGenFF 4.6 (top_all36_cgenff.rtf, toppar_c36_jul24)"
 residues = ["PRPA", "IBUT", "NEOP", "ACET", "MAS", "DME"]
 
 # Bonded terms missing from CGenFF 4.6 for these molecules (the quaternary
-# carbon of a methacrylate backbone, an ester O next to an ether chain) are
-# taken by analogy, as the CGenFF program does: a type is replaced by the
-# listed ones, in order, the fewest replacements first. Only bonded terms;
-# types, charges and LJ stay those of the atom. Every term obtained so is
-# listed in AtomicSystem.cgenff_analogies.
+# carbon of a methacrylate backbone, an ester O next to an ether chain, the
+# C-C-C-C(OO-) torsion of butanoate) are taken by analogy, as the CGenFF
+# program does: a type is replaced by the listed ones, in order, the fewest
+# replacements first. Only bonded terms; types, charges and LJ stay those of
+# the atom. Every term obtained so is listed in AtomicSystem.cgenff_analogies.
 [analogy]
 CG301 = ["CG311", "CG321"]   # quaternary sp3 C -> tertiary, secondary (the
                              # CGenFF file itself has many "from CG311" lines)
 OG302 = ["OG301"]            # ester sp3 O -> ether O (O-C-C-O of DME)
+CG331 = ["CG321"]            # methyl -> methylene (the end methyl of
+                             # butanoate, three bonds from the carboxylate C)
