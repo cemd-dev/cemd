@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-10
 
 ### Added
 
@@ -10,10 +10,25 @@
   applications menu (Linux `.desktop` entry, Windows Start menu, macOS
   `~/Applications/CEMD.app`), running the Python of the current
   environment; `--uninstall-launcher` removes it. `python -m cemd.gui`
-  also opens the GUI.
+  also opens the GUI. Tested on Linux; the Windows and macOS launchers are
+  experimental.
 - `cemd-gui` without the `gui` extra now says to install `cemd[gui]`
   instead of failing on an `ImportError`.
-
+- **CGenFF 4.6** and the **CHARMM36 ions** (CHARMM TIP3P and ions with their
+  NBFIX), from the CHARMM36 toppar of July 2024, as the `cgenff` and
+  `charmm36_ions` models of the database. A CHARMM parser reads them:
+  Urey-Bradley angles, multi-term dihedrals, wildcard dihedrals and
+  impropers, special 1-4 LJ, NBFIX pairs. The LAMMPS writer writes these
+  forms (`angle_style charmm`, one dihedral type per cosine term, pair
+  lines with the 1-4 LJ) and the reader reads them back. Energies
+  cross-checked against ParmEd/OpenMM to 1e-4 kcal/mol.
+- `cemd.build.cgenff.cgenff_molecule(smiles)`: an organic molecule typed
+  and parametrized with CGenFF, with additive group charges, for alkanes,
+  carboxylates, esters and ethers. Bonded terms missing from CGenFF are
+  taken by analogy and listed in `system.cgenff_analogies`.
+- `AtomicSystem.types_without_mass()`: the atom types whose mass is
+  unknown. Writing a LAMMPS data file warns about them, since 1.0 is
+  written for them.
 - INTERFACE FF, CVFF file: the `#equivalence` table is read and resolved at
   lookup time (LJ, bonds, angles, torsions, impropers), so the types that
   borrow the parameters of another one are complete: `ayt1`/`ayt2` (Al
@@ -34,9 +49,10 @@
   optional.
 - GUI, Types View Manager: a **Style** menu -- *Ball and stick* (atoms at
   0.3 x their van der Waals radius, with bonds), *Space filling* (full
-  radius, no bonds, and no bond search). The per-type radii are behind *Edit radii per type*: a type
-  takes by default the radius of the element its mass identifies (`Ow` gets
-  O's 1.52 Å, where an unknown name used to get 1.0).
+  radius, no bonds, and no bond search). The per-type radii are behind
+  *Edit radii per type*: a type takes by default the radius of the element
+  its mass identifies (`Ow` gets O's 1.52 Å, where an unknown name used to
+  get 1.0).
 
 ### Changed
 
@@ -77,7 +93,25 @@
 - GUI: the desktop launcher (and any start without an activated conda
   environment) failed on "Could not find the Qt platform plugin" when the
   environment also holds Qt 5, whose `qt.conf` sits next to `python`.
-
+- LAMMPS writer: CHARMM dihedrals (`dihedral_style charmm`) were written
+  with their phase as +1/-1, which LAMMPS reads in degrees: a phase of 180°
+  was written -1°. It is now written 0 or 180. Data files written by
+  earlier versions are still read correctly.
+- `set_ff_from_database` left at 1.0 the mass of atom types whose name is
+  not an element symbol (`o_silica_siloxide`, ...) when the system did not
+  already have it, as for a template without masses: no database carries
+  per-type masses, and 1.0 was written in the `Masses` section. They now
+  take the mass of their element; a mass already set is kept.
+- Packmol 21.2 stopped the solution and glass builders (return code 171):
+  they asked for `center` on molecules that are not fixed, which Packmol now
+  rejects and earlier versions ignored. When Packmol writes no output, the
+  error now quotes Packmol's own error lines, and names the version problem
+  for an input with `pbc` (Packmol >= 20.15 is needed).
+- CIF files whose axes are reindexed after refinement by an odd permutation
+  (the "Axes reindexed with mapping [0, 2, 1]" warning, as for
+  `tob11a_hamid.cif`): the atoms came out one cell below the box along c
+  (z from -20.8 to 0 for a box from 0 to 22.8 Å). They are now inside it.
+  `CSHBuilder` was not affected: it wraps the atoms back into the box.
 - `set_charges` (and so `set_ff_from_database`) reset the per-atom charges of
   every type to one stored value per type, not only those of the types being
   set: atoms of one type with different charges (IFF O next to an Al defect,
@@ -93,6 +127,22 @@
 
 ### Results to redo
 
+Results from earlier versions are wrong in these cases:
+
+- **INTERFACE FF systems written with the CHARMM file
+  (`charmm27_interface_v1_5.prm`)**: the 272 dihedrals with a phase of 180°
+  were written with a phase of -1°, which flips the sign of their torsion
+  term. Write the data file again.
+- **LAMMPS data files with a mass of 1.0 in their `Masses` section** for a
+  type that is not hydrogen: that type's mass was never set. Assign the
+  force field again and write the data file again; the dynamics, and
+  anything computed from it (diffusion, densities over time), are wrong.
+- **Systems read from a CIF with the "Axes reindexed" warning**, since
+  0.2.0, and then split or solvated (`Splitter`, Packmol regions) or
+  analysed by position along c: their atoms lay below the box. Read the
+  CIF again. `SurfaceBuilder` works from the CIF's own structure and was
+  not affected. LAMMPS itself maps the atoms back into a periodic box, so
+  a data file written straight from the CIF is right.
 - **Systems typed with `iff_cvff` types whose charges were taken from the
   database**: `oy*`, `sc4`, `oc24`, `hoy`, `na+`, `ce1`, `oe1`, `he1` were
   given 0.0. Set the charges from the topology or the typing rules.
