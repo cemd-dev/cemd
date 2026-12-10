@@ -47,6 +47,11 @@ class StructureTabWidget(QtWidgets.QWidget):
         self.selected_real_indices = []
         #: What the bonds on screen were drawn from; see `refresh_tab_view`.
         self._bonds_key = None
+        #: Positions and type codes of the visible atoms, built at the first
+        #: click after `df_visible` changes; see `pick_atom`.
+        self._pick_cache = None
+        #: Where the left button went down, to tell a click from a drag.
+        self._press_position = None
         #: True while the structure has changes that are not saved. The
         #: main window sets it; see `AtomViewerGUI.set_tab_modified`.
         self.modified = False
@@ -60,12 +65,15 @@ class StructureTabWidget(QtWidgets.QWidget):
 
         # move the creation of the plotter and the table here
         self.plotter = AtomicPlotter(self, settings=self.parent_gui.display)
-        self.plotter.enable_point_picking(
-            callback=None, show_point=False, left_clicking=True
-        )
-        self.plotter.render_window.GetInteractor().AddObserver(
-            "LeftButtonPressEvent", self._force_pick_callback
-        )
+        # A click selects on release, and only if the mouse did not move:
+        # a press that starts a rotation used to select the atom under it,
+        # or clear the selection. PyVista's point picking is not used: it
+        # ran a second search over every atom on each press.
+        # PyVista's interactor style captures the release, which then never
+        # reaches an observer of the interactor itself (pyvista#4976):
+        # `iren.add_observer` puts it on the style instead.
+        self.plotter.iren.add_observer("LeftButtonPressEvent", self._on_left_press)
+        self.plotter.iren.add_observer("LeftButtonReleaseEvent", self._on_left_release)
 
         # Add the keyboard listener (for the Del key)
         self.plotter.render_window.GetInteractor().AddObserver(
@@ -87,56 +95,96 @@ class StructureTabWidget(QtWidgets.QWidget):
         if key in ["Delete", "BackSpace"]:
             self.delete_selected()
 
-    def _force_pick_callback(self, obj: Any, event: str) -> None:
-        """Calculates the 3D coordinates of a mouse click and performs a proximity search to select the nearest atom."""
-        click_pos = obj.GetEventPosition()
+    #: Mouse travel, in pixels, past which a press and release is a drag.
+    CLICK_TOLERANCE = 4
 
-        # Use the Picker (Point or Cell)
-        picker = obj.GetPicker()
-        # slightly increase the native tolerance of VTK
-        picker.SetTolerance(0.005)
-        picker.Pick(click_pos[0], click_pos[1], 0, self.plotter.renderer)
+    # `obj` is the interactor or its style, as PyVista registered the
+    # observer: the position is read from the interactor in both cases.
 
-        picked_point = picker.GetPickPosition()
+    def _event_position(self) -> tuple[int, int]:
+        return self.plotter.iren.interactor.GetEventPosition()
 
-        # If the point is (0,0,0) and VTK found nothing, try a manual Ray Cast
-        # If any(...) is False, the click did not even touch the rendering plane
-        if not any(v != 0 for v in picked_point):
+    def _on_left_press(self, obj: Any, event: str) -> None:
+        self._press_position = self._event_position()
+
+    def _on_left_release(self, obj: Any, event: str) -> None:
+        if self._press_position is None:
             return
+        x, y = self._event_position()
+        x0, y0 = self._press_position
+        self._press_position = None
+        if abs(x - x0) <= self.CLICK_TOLERANCE and abs(y - y0) <= self.CLICK_TOLERANCE:
+            self.click_at(x, y)
 
-        # IMPROVED PROXIMITY SEARCH
-        if not self.df_visible.empty:
-            xyz = self.df_visible[["x", "y", "z"]].values
+    def click_at(self, x: int, y: int) -> None:
+        """Select the atom drawn at display position (`x`, `y`).
 
-            # Calculation of distances between the clicked point in 3D space and all atoms
-            distances = np.linalg.norm(xyz - picked_point, axis=1)
-            min_dist = np.min(distances)
-            closest_idx = np.argmin(distances)
+        A click on nothing clears the selection, unless Ctrl is held.
+        """
+        row = self.pick_atom(x, y)
+        if row is not None:
+            self.select_row(row)
+            return
+        mods = QtWidgets.QApplication.keyboardModifiers()
+        if mods != QtCore.Qt.ControlModifier and self.selected_real_indices:
+            self.selected_real_indices = []
+            self.update_selection_plot()
+            self.sync_table_selection()
 
-            # Dynamic tolerance: accept a click if are close to an atom.
-            # 2.5 Å is a good value for "click next"
-            if min_dist < 2.5:
-                closest_xyz = xyz[closest_idx]
-                # call on_pick with the coordinates of the real atom
-                self.on_pick(closest_xyz)
-            else:
-                # If are too far away, empty the selection (click in the empty space voluntarily)
-                mods = QtWidgets.QApplication.keyboardModifiers()
-                if not mods == QtCore.Qt.ControlModifier:
-                    self.selected_real_indices = []
-                    self.update_selection_plot()
-                    self.sync_table_selection()
+    def pick_atom(self, x: int, y: int) -> int | None:
+        """The row in `df_visible` of the atom drawn at (`x`, `y`), if any.
+
+        The ray from the eye through the pixel is tested against every
+        visible atom as the sphere it is drawn as, and the hit nearest to
+        the eye wins: the atom in front, not one behind it. This is a few
+        numpy operations, ~10 ms for 500 000 atoms. The VTK point picker
+        it replaces walked every point of the scene in turn, twice per
+        click, and the click then searched all atoms again for the one
+        nearest to the point picked.
+        """
+        if self.df_visible.empty:
+            return None
+        if self._pick_cache is None or self._pick_cache[0] is not self.df_visible:
+            codes, types = pd.factorize(self.df_visible["type"].to_numpy())
+            xyz = self.df_visible[["x", "y", "z"]].to_numpy(dtype=float)
+            self._pick_cache = (self.df_visible, xyz, codes, [str(t) for t in types])
+        _, xyz, codes, types = self._pick_cache
+
+        renderer = self.plotter.renderer
+        ends = []
+        for depth in (0.0, 1.0):
+            renderer.SetDisplayPoint(x, y, depth)
+            renderer.DisplayToWorld()
+            px, py, pz, w = renderer.GetWorldPoint()
+            ends.append(np.array([px, py, pz]) / (w or 1.0))
+        origin, direction = ends[0], ends[1] - ends[0]
+        direction /= np.linalg.norm(direction)
+
+        settings = self.plotter.settings
+        radius = np.array([settings.drawn_radius(t) for t in types])[codes]
+        offset = xyz - origin
+        along = offset @ direction
+        across2 = np.einsum("ij,ij->i", offset, offset) - along**2
+        hit = (across2 <= radius**2) & (along > 0)
+        if not hit.any():
+            return None
+        candidates = np.flatnonzero(hit)
+        # The front of each sphere hit: the first one the ray enters.
+        entry = along[candidates] - np.sqrt(
+            radius[candidates] ** 2 - across2[candidates]
+        )
+        return int(candidates[np.argmin(entry)])
 
     def on_pick(self, point: np.ndarray | Sequence[float]) -> None:
-        """Manages the selection and updates the display"""
+        """Select the visible atom nearest to `point`."""
         if self.df_visible.empty:
             return
+        xyz = self.df_visible[["x", "y", "z"]].to_numpy(dtype=float)
+        self.select_row(int(np.argmin(np.linalg.norm(xyz - point, axis=1))))
 
-        xyz = self.df_visible[["x", "y", "z"]].values
-        distances = np.linalg.norm(xyz - point, axis=1)
-
-        idx = np.argmin(distances)
-        real_idx = int(self.df_visible.index[idx])
+    def select_row(self, row: int) -> None:
+        """Select the atom at `row` of `df_visible`; Ctrl adds or removes it."""
+        real_idx = int(self.df_visible.index[row])
 
         # Selection logic (CTRL or simple selection)
         mods = QtWidgets.QApplication.keyboardModifiers()
@@ -198,7 +246,7 @@ class StructureTabWidget(QtWidgets.QWidget):
         # retrieve all the actor names present in the renderer
         for actor_name in list(self.plotter.renderer.actors.keys()):
             if actor_name.startswith("sel_") or actor_name == "selection_highlight":
-                self.plotter.remove_actor(actor_name)
+                self.plotter.remove_actor(actor_name, render=False)
 
         if hasattr(self, "topo_win") and self.topo_win.isVisible():
             self.topo_win.highlight_atoms_in_tables(self.selected_real_indices)
@@ -207,28 +255,19 @@ class StructureTabWidget(QtWidgets.QWidget):
             self.plotter.render()
             return
 
-        global_scale = self.parent_gui.filter_panel.get_scale_value()
-
         selected = self.system.atoms.loc[self.selected_real_indices]
-
-        # A single mesh for all selected atoms
         mesh = pv.PolyData(selected[["x", "y", "z"]].to_numpy(dtype=float))
 
-        # PyVista does not support different point_sizes per point
-        # We take the maximum size as a compromise
-        base_radius = max(
-            self.plotter.radius_map.get(str(atype), 1.5)
-            for atype in selected["type"].unique()
-        )
-        selection_size = base_radius * 20 * global_scale
+        # One halo per atom, a little larger than the atom it surrounds.
+        settings = self.plotter.settings
+        radius_of = {t: settings.drawn_radius(t) for t in selected["type"].unique()}
+        radii = 1.4 * selected["type"].map(radius_of).to_numpy(dtype=float)
 
-        self.plotter.add_mesh(
+        self.plotter.add_spheres(
             mesh,
+            np.maximum(radii, 0.2),
+            name="selection_highlight",
             color="pink",
-            point_size=selection_size,
-            render_points_as_spheres=True,
-            name="selection_highlight",  # ← only one name
-            reset_camera=False,
             opacity=0.9,
         )
 
@@ -414,7 +453,7 @@ class StructureTabWidget(QtWidgets.QWidget):
                 self.on_table_selection_changed
             )
 
-        # The plotter reads colors, radii and the scale from the shared
+        # The plotter reads colors, radii and the style from the shared
         # settings, which the panels have already updated. Only the bond
         # rules are narrowed to this structure's types.
         settings = self.plotter.settings
@@ -424,11 +463,19 @@ class StructureTabWidget(QtWidgets.QWidget):
         # Visible atoms filter
         f_panel = self.parent_gui.filter_panel
         sel_types = [str(t) for t, cb in f_panel.checkboxes.items() if cb.isChecked()]
+        atoms = self.system.atoms
+        # Filtered on the types as stored, not on every type turned into a
+        # string (~50 ms for 500 000 atoms, at every refresh): only the few
+        # distinct ones are converted to compare with the panel's names.
+        stored = atoms["type"].unique()
         if not sel_types:
-            sel_types = self.system.atoms["type"].astype(str).unique().tolist()
-        self.df_visible = self.system.atoms[
-            self.system.atoms["type"].astype(str).isin(sel_types)
-        ].copy()
+            sel_types = [str(t) for t in stored]
+        wanted = set(sel_types)
+        shown = [t for t in stored if str(t) in wanted]
+        if len(shown) == len(stored):
+            self.df_visible = atoms.copy()
+        else:
+            self.df_visible = atoms[atoms["type"].isin(shown)].copy()
 
         # --- 3D RENDERING ---
         if full_rebuild:
@@ -445,19 +492,26 @@ class StructureTabWidget(QtWidgets.QWidget):
 
         self.plotter.update_atom_visibility(set(sel_types))
 
-        # Bonds depend on the visible types, the bond rules and the type
-        # colors, not on atom radii or the scale slider. Rebuilding them
-        # costs a neighbour search plus the tube geometry, so a light
-        # refresh skips it when none of those changed. A full rebuild has
+        # Bonds depend on the style, the visible types, the bond rules (and
+        # radius) and the type colors, not on atom radii. Rebuilding them
+        # costs a neighbour search, so a light refresh skips it when none
+        # of those changed. A full rebuild has
         # just cleared the scene and must always redraw.
+        show_bonds = settings.atom_style.show_bonds
         bonds_key = (
+            show_bonds,
             frozenset(sel_types),
             tuple(sorted(bond_settings.items())),
             tuple(sorted((t, self.plotter.color_map.get(t)) for t in sel_types)),
         )
         bonds_stale = full_rebuild or bonds_key != self._bonds_key
         if refresh_bonds and bonds_stale and not self.df_visible.empty:
-            self.plotter.update_bonds_only(self.df_visible, bond_settings)
+            if show_bonds:
+                self.plotter.update_bonds_only(self.df_visible, bond_settings)
+            elif "bonds" in self.plotter.renderer.actors:
+                # A style without bonds (space filling) skips the neighbour
+                # search too, the costliest step on a large system.
+                self.plotter.remove_actor("bonds", render=False)
             self._bonds_key = bonds_key
 
         if reset_camera:

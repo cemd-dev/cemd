@@ -134,6 +134,9 @@ For the graphical interface, which then opens with ``cemd-gui``:
    pip install "cemd[gui]"
    cemd-gui
 
+To add CEMD, with its icon, to the applications menu (Linux, Windows,
+macOS), run once ``cemd-gui --install-launcher``.
+
 To work on cemd itself, clone it and install editable, which points the
 environment at your working copy rather than copying the code:
 

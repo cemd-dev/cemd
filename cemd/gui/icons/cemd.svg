@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+<title>CEMD</title>
+<desc>CEMD icon: a cement grain under a magnifying glass that shows its atoms.</desc>
+<rect x="2" y="2" width="60" height="60" rx="14" fill="#0E1A2B"/>
+<polygon points="8.00,34.00 14.00,20.00 28.00,12.00 42.00,16.00 50.00,28.00 46.00,44.00 32.00,50.00 16.00,48.00" fill="#A9A398" />
+<polygon points="14.00,20.00 28.00,12.00 30.00,24.00 18.00,30.00" fill="#CFCAC0" />
+<polygon points="30.00,24.00 42.00,16.00 50.00,28.00 38.00,32.00" fill="#7E786E" />
+<polygon points="8.00,34.00 18.00,30.00 16.00,48.00" fill="#7E786E" />
+<polygon points="38.00,32.00 50.00,28.00 46.00,44.00" fill="#5A554D" />
+<circle cx="40.00" cy="40.00" r="12" fill="#1B2B42" stroke="#E8EEF6" stroke-width="2.4"/>
+<line x1="49.00" y1="49.00" x2="57.00" y2="57.00" stroke="#E8EEF6" stroke-width="4.2" stroke-linecap="round" opacity="1"/>
+<circle cx="36.00" cy="36.00" r="2.4" fill="#4A90D9" />
+<circle cx="44.00" cy="36.00" r="2" fill="#2EC4B6" />
+<circle cx="40.00" cy="43.00" r="2.4" fill="#A78BFA" />
+<circle cx="34.00" cy="44.00" r="1.7" fill="#2EC4B6" />
+<circle cx="46.00" cy="44.00" r="1.7" fill="#4A90D9" />
+<line x1="36.00" y1="36.00" x2="44.00" y2="36.00" stroke="#E8EEF6" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+<line x1="36.00" y1="36.00" x2="40.00" y2="43.00" stroke="#E8EEF6" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+<line x1="44.00" y1="36.00" x2="40.00" y2="43.00" stroke="#E8EEF6" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+</svg>

@@ -87,7 +87,9 @@ dev = [
 [project.gui-scripts]
 # gui-scripts rather than scripts: on Windows this launches without a
 # console window behind the interface.
-cemd-gui = "cemd.gui.main_window:main"
+# The launcher module imports no Qt at the top, so the command can say
+# which extra is missing instead of dying on an ImportError traceback.
+cemd-gui = "cemd.gui.launcher:main"
 
 [project.urls]
 Homepage = "https://github.com/cemd-dev/cemd"

@@ -1010,7 +1010,6 @@ class CASHBuilderDialog(BaseBuilderDialog):
 
         layout.addWidget(self.status_bar)
 
-
     def on_calculate(self):
         """Generate C-(A)-S-H structure in a worker thread."""
         try:
@@ -1045,9 +1044,7 @@ class CASHBuilderDialog(BaseBuilderDialog):
 
             self.worker.status_msg.connect(self.set_status)
             self.worker.finished.connect(self.on_success)
-            self.worker.error.connect(
-                lambda e: self.show_error("Calculation Error", e)
-            )
+            self.worker.error.connect(lambda e: self.show_error("Calculation Error", e))
 
             self.worker.start()
 

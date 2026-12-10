@@ -4,6 +4,16 @@
 
 ### Added
 
+- A CEMD icon (a cement grain under a magnifying glass that shows its
+  atoms), used by the GUI window, the documentation's logo and favicon.
+- `cemd-gui --install-launcher`: adds CEMD with its icon to the
+  applications menu (Linux `.desktop` entry, Windows Start menu, macOS
+  `~/Applications/CEMD.app`), running the Python of the current
+  environment; `--uninstall-launcher` removes it. `python -m cemd.gui`
+  also opens the GUI.
+- `cemd-gui` without the `gui` extra now says to install `cemd[gui]`
+  instead of failing on an `ImportError`.
+
 - INTERFACE FF, CVFF file: the `#equivalence` table is read and resolved at
   lookup time (LJ, bonds, angles, torsions, impropers), so the types that
   borrow the parameters of another one are complete: `ayt1`/`ayt2` (Al
@@ -22,8 +32,51 @@
   radius and color of their element, and the `Charge`, `Element` and
   `Molecule Identifier` properties. Needs the `ovito` module, which stays
   optional.
+- GUI, Types View Manager: a **Style** menu -- *Ball and stick* (atoms at
+  0.3 x their van der Waals radius, with bonds), *Space filling* (full
+  radius, no bonds, and no bond search). The per-type radii are behind *Edit radii per type*: a type
+  takes by default the radius of the element its mass identifies (`Ow` gets
+  O's 1.52 Å, where an unknown name used to get 1.0).
+
+### Changed
+
+- GUI: atoms are drawn as spheres sized in Å in the scene (GPU impostors),
+  not as points sized in pixels. They keep their proportions at any zoom,
+  so nothing has to be retuned each time the camera moves, and the *Atom
+  Scale* slider, there for that, is gone: a type drawn larger or smaller is
+  a matter of its radius.
+  Faster too: 500 000 atoms alone draw in ~30 ms a frame instead of ~180;
+  with their bonds, a still frame of a 500 000-atom C-S-H takes 134 ms
+  instead of 220. Selection halos now fit each atom instead of all taking
+  the largest one.
+- GUI: switching tabs no longer rebuilds the incoming view (bond search
+  included) nor resets its camera: each tab keeps its view, and only
+  catches up with display settings changed meanwhile. 3.1 s -> 0.4 s for
+  500 000 atoms.
+- GUI: a click selects the atom drawn under the mouse, the one in front,
+  by a ray cast against the spheres as drawn: 0.9 s -> 0.15 s for 500 000
+  atoms. It selects on release, and only if the mouse did not move, so
+  starting a rotation no longer selects an atom or clears the selection.
+- GUI: the view is drawn once per update instead of after every actor
+  added or removed (13 renders to open a structure, now 4).
+- GUI: bonds are drawn as cylinders sized in Å (GPU impostors, like the
+  atoms) at every system size. They were tubes up to 8000 bonds, then
+  lines sized in pixels that thickened or thinned against the atoms with
+  the zoom. 750 000 bonds draw in ~50 ms a frame instead of ~130.
+- GUI: the bond search runs one neighbour search per rule, among the atoms
+  of its two types and with its own cutoff, on every core: 1.7 s -> 0.4 s
+  for 500 000 atoms, the same bonds. A 500 000-atom C-S-H opens in 2.3 s
+  instead of 4.7, and takes 170 MB less memory.
+- `AtomicSystem.total_mass` (and `density`) counts the atoms once: it
+  rebuilt the list of types once per type.
 
 ### Fixed
+
+- GUI: *Reset* in the Types View Manager read the default radii from a path
+  that does not exist and set every radius to 1.0 Å.
+- GUI: the desktop launcher (and any start without an activated conda
+  environment) failed on "Could not find the Qt platform plugin" when the
+  environment also holds Qt 5, whose `qt.conf` sits next to `python`.
 
 - `set_charges` (and so `set_ff_from_database`) reset the per-atom charges of
   every type to one stored value per type, not only those of the types being

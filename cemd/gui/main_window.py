@@ -130,7 +130,7 @@ class AtomViewerGUI(QtWidgets.QMainWindow):
         right_layout.addWidget(self.system_summary)
 
         self.filter_panel = FilterPanel()
-        self.filter_panel.set_scale_value(self.display.global_scale)
+        self.filter_panel.set_style(self.display.style)
         self.filter_panel.type_changed.connect(self.on_view_settings_changed)
         right_layout.addWidget(self.filter_panel, stretch=2)
 
@@ -617,19 +617,23 @@ class AtomViewerGUI(QtWidgets.QMainWindow):
             self.set_tab_modified(self.tabs.currentWidget(), False)
 
     def on_tab_changed(self, index: int) -> None:
-        """Show the incoming tab's structure in the side panels and redraw it.
+        """Show the incoming tab's structure in the side panels.
 
-        The display settings are shared, so there is nothing to carry
-        over from one tab to the next: the incoming plotter only has to
-        catch up with changes made while it was hidden.
+        Each tab keeps its own plotter, with its atoms, bonds and camera.
+        Its structure only changes while it is the active tab, so there is
+        nothing to redraw: the view only catches up with the shared display
+        settings changed while it was hidden. It used to be rebuilt whole,
+        bond search included -- 3 s for 500 000 atoms -- and its camera
+        reset, losing the view the user had set.
         """
         if index == -1 or self._is_syncing:
             return
         current_tab = self.tabs.widget(index)
 
         if current_tab and hasattr(current_tab, "plotter"):
-            current_tab.plotter.update_background_style()
-            self.sync_ui(full_rebuild=True, reset_camera=True)
+            # Not rendered here: sync_ui renders once, at the end.
+            current_tab.plotter.update_background_style(render=False)
+            self.sync_ui(full_rebuild=True, redraw=False)
 
     def add_structure_tab(
         self, system: AtomicSystem, path: str = None, title: str = None
@@ -713,9 +717,13 @@ class AtomViewerGUI(QtWidgets.QMainWindow):
         return False
 
     def sync_ui(
-        self, full_rebuild=True, reset_camera=False, refresh_bonds=True
+        self, full_rebuild=True, reset_camera=False, refresh_bonds=True, redraw=True
     ) -> None:
-        """Update side panels and trigger a refresh of the active tab's 3D visualization."""
+        """Update side panels and trigger a refresh of the active tab's 3D visualization.
+
+        `full_rebuild` rebuilds the side panels and, unless `redraw` is
+        False, the tab's table and 3D view from its structure.
+        """
         active_tab = self.tabs.currentWidget()
 
         # If there is no tab (at the first start), we shut down immediately
@@ -735,7 +743,6 @@ class AtomViewerGUI(QtWidgets.QMainWindow):
                     self.system,
                     self.display.color_map,
                     self.display.radius_map,
-                    self.display.global_scale,
                 )
                 # A type the settings do not know yet gets the panel's
                 # default color and radius; record them so the drawing
@@ -749,7 +756,7 @@ class AtomViewerGUI(QtWidgets.QMainWindow):
 
             # DELEGATION TO ACTIVE TAB
             active_tab.refresh_tab_view(
-                full_rebuild=full_rebuild,
+                full_rebuild=full_rebuild and redraw,
                 reset_camera=reset_camera,
                 refresh_bonds=refresh_bonds,
             )
@@ -758,13 +765,13 @@ class AtomViewerGUI(QtWidgets.QMainWindow):
             self._is_syncing = False
 
     def _store_view_settings(self, panel_settings: dict[str, Any]) -> None:
-        """Copy the type panel's colors, radii and scale into the settings."""
+        """Copy the type panel's colors, radii and style into the settings."""
         self.display.color_map.update(panel_settings.get("colors", {}))
         self.display.radius_map.update(panel_settings.get("radii", {}))
-        self.display.global_scale = panel_settings.get("global_scale", 100) / 100.0
+        self.display.style = panel_settings.get("style", self.display.style)
 
     def on_view_settings_changed(self, panel_settings: dict[str, Any]) -> None:
-        """The user changed a color, a radius, the scale or a visible type."""
+        """The user changed a color, a radius, the style or a visible type."""
         self._store_view_settings(panel_settings)
         self.sync_ui(full_rebuild=False)
 
@@ -1017,13 +1024,34 @@ class _TooltipColorFixer(QtCore.QObject):
         return False
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Launch the graphical interface.
 
-    Exposed as the ``cemd-gui`` command so the interface can be started
-    without knowing where the package was installed.
+    Started by the ``cemd-gui`` command (see :mod:`cemd.gui.launcher`),
+    so the interface opens without knowing where the package was installed.
     """
-    app = QtWidgets.QApplication(sys.argv)
+    # Look for Qt plugins in PySide6's own folder only. A conda base that
+    # also holds Qt 5 has a qt.conf next to python pointing at the Qt 5
+    # plugins; PySide6 overrides it only when CONDA_PREFIX is set, i.e.
+    # in an activated environment. From the desktop launcher it is not,
+    # and the GUI died on "Could not find the Qt platform plugin".
+    # QCoreApplication.setLibraryPaths is not enough: Qt 6 still takes the
+    # platform plugin from the qt.conf path. The environment variables win.
+    plugins = os.path.join(os.path.dirname(QtCore.__file__), "Qt", "plugins")
+    if os.path.isdir(plugins):
+        os.environ.setdefault("QT_PLUGIN_PATH", plugins)
+        os.environ.setdefault(
+            "QT_QPA_PLATFORM_PLUGIN_PATH", os.path.join(plugins, "platforms")
+        )
+
+    app = QtWidgets.QApplication(sys.argv if argv is None else argv)
+    app.setApplicationName("cemd")
+    # The Wayland app id: the dock matches it to cemd.desktop, written by
+    # `cemd-gui --install-launcher`, and shows the CEMD icon.
+    app.setDesktopFileName("cemd")
+    app.setWindowIcon(
+        QtGui.QIcon(os.path.join(os.path.dirname(__file__), "icons", "cemd.svg"))
+    )
 
     style = QlementineStyle(app)
     app.setStyle(style)

@@ -172,10 +172,12 @@ def test_size_and_color_changes_reach_the_moving_view_copy(plotter):
     plotter.update_atom_colors()
     plotter.update_atom_sizes()
 
-    full = plotter.renderer.actors["atoms_O"].prop
-    lod = plotter.renderer.actors["lod_atoms_O"].prop
-    assert lod.color == full.color
-    assert lod.point_size == full.point_size
+    full = plotter.renderer.actors["atoms_O"]
+    lod = plotter.renderer.actors["lod_atoms_O"]
+    assert lod.prop.color == full.prop.color
+    radius = plotter.settings.drawn_radius("O")
+    assert full.GetMapper().GetScaleFactor() == pytest.approx(radius)
+    assert lod.GetMapper().GetScaleFactor() == pytest.approx(radius)
 
 
 def test_the_split_dialog_previews_the_cut(window):
@@ -224,3 +226,147 @@ def test_the_split_dialog_previews_the_cut(window):
 
     dialog.reject()
     assert dialog.view is None
+
+
+def _open_water(window, title):
+    from conftest import make_water_system
+
+    window.display.bond_map["Hw-Ow"] = 1.1
+    window.add_structure_tab(make_water_system(), title=title)
+    return window.tabs.currentWidget()
+
+
+def _set_style(window, key):
+    combo = window.filter_panel.style_combo
+    combo.setCurrentIndex(combo.findData(key))
+
+
+def test_atoms_are_drawn_in_angstroms_by_style(window):
+    tab = _open_water(window, "water radii")
+    mapper = tab.plotter.renderer.actors["atoms_Ow"].GetMapper()
+    try:
+        # Ball and stick: 0.3 of the O van der Waals radius; Ow is no
+        # element name, its radius comes from its mass.
+        assert window.filter_panel.radius_spinboxes["Ow"].value() == 1.52
+        assert mapper.GetScaleFactor() == pytest.approx(1.52 * 0.3)
+
+        # Space filling: the full radius, and no bonds.
+        _set_style(window, "space_filling")
+        actors = tab.plotter.renderer.actors
+        assert actors["atoms_Ow"].GetMapper().GetScaleFactor() == pytest.approx(1.52)
+        assert "bonds" not in actors
+
+        # Back to ball and stick: the bonds come back.
+        _set_style(window, "ball_and_stick")
+        assert "bonds" in tab.plotter.renderer.actors
+    finally:
+        _set_style(window, "ball_and_stick")
+
+
+def _screen_position(plotter, xyz):
+    renderer = plotter.renderer
+    renderer.SetWorldPoint(*xyz, 1.0)
+    renderer.WorldToDisplay()
+    sx, sy, _ = renderer.GetDisplayPoint()
+    return int(round(sx)), int(round(sy))
+
+
+def test_a_click_on_an_atom_selects_it(window):
+    tab = _open_water(window, "water pick")
+    plotter = tab.plotter
+    plotter.reset_camera()
+    plotter.render()
+
+    tab.click_at(*_screen_position(plotter, tab.system.atoms.loc[4, ["x", "y", "z"]]))
+
+    assert tab.selected_real_indices == [4]
+    halo = plotter.renderer.actors["selection_highlight"].GetMapper()
+    radii = halo.GetInput().point_data["radius"]
+    assert radii[0] > window.display.drawn_radius("Ow")
+
+    # A click on nothing clears the selection.
+    tab.click_at(2, 2)
+    assert tab.selected_real_indices == []
+
+
+def test_a_click_picks_the_atom_in_front(window):
+    tab = _open_water(window, "water depth")
+    plotter = tab.plotter
+    camera = plotter.camera
+    # Look up the line through both O, from behind (0, 0, 0): that one is
+    # in front, the O at (10, 0, 5) hidden behind it, on the same pixel.
+    camera.focal_point = (10.0, 0.0, 5.0)
+    camera.position = (-30.0, 0.0, -15.0)
+    camera.up = (0.0, 0.0, 1.0)
+    plotter.render()
+
+    tab.click_at(*_screen_position(plotter, (10.0, 0.0, 5.0)))
+    assert tab.selected_real_indices == [1]
+
+
+def _qt_point(plotter, display_xy):
+    """The widget point Qt delivers for the VTK display position `display_xy`."""
+    from PySide6 import QtCore
+
+    ratio = plotter.devicePixelRatioF()
+    x, y = display_xy
+    return QtCore.QPoint(round(x / ratio), round(plotter.height() - 1 - y / ratio))
+
+
+def test_a_mouse_click_on_an_atom_selects_it(window):
+    # Through Qt, as a user clicks: PyVista's interactor style captures
+    # the release, and an observer of the interactor never saw it, so no
+    # click on the view selected anything while `click_at` still worked.
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+
+    tab = _open_water(window, "water mouse")
+    plotter = tab.plotter
+    plotter.reset_camera()
+    plotter.render()
+    xy = _screen_position(plotter, tab.system.atoms.loc[4, ["x", "y", "z"]])
+
+    QTest.mouseClick(
+        plotter, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, _qt_point(plotter, xy)
+    )
+    assert tab.selected_real_indices == [4]
+
+
+def test_a_drag_does_not_change_the_selection(window):
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+
+    tab = _open_water(window, "water drag")
+    plotter = tab.plotter
+    plotter.reset_camera()
+    plotter.render()
+    tab.selected_real_indices = [1]
+
+    # Pressed on nothing, released 50 pixels away: a rotation.
+    left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoModifier
+    QTest.mousePress(plotter, left, none, _qt_point(plotter, (2, 2)))
+    QTest.mouseMove(plotter, _qt_point(plotter, (52, 2)))
+    QTest.mouseRelease(plotter, left, none, _qt_point(plotter, (52, 2)))
+    assert tab.selected_real_indices == [1]
+
+
+def test_switching_tabs_keeps_the_view_and_catches_up_with_settings(window):
+    first = _open_water(window, "water one")
+    plotter = first.plotter
+    plotter.camera.Azimuth(40)
+    plotter.render()
+    position = plotter.camera.position
+    atoms = plotter.renderer.actors["atoms_Ow"]
+
+    second = _open_water(window, "water two")
+    # Changed while the first tab is hidden.
+    window.display.color_map["Ow"] = "#00ff00"
+    second.refresh_tab_view()
+
+    window.tabs.setCurrentWidget(first)
+    actors = plotter.renderer.actors
+    # Not rebuilt: the same actor, the same camera...
+    assert actors["atoms_Ow"] is atoms
+    assert plotter.camera.position == pytest.approx(position)
+    # ...but drawn with the settings of now.
+    assert actors["atoms_Ow"].prop.color.hex_rgb.lower() == "#00ff00"

@@ -45,6 +45,31 @@ BG_CYCLE = ("black", "#1A1A1A", "white", "#B0C4DE")
 #: Backgrounds light enough to need dark text and box edges.
 LIGHT_BACKGROUNDS = ("white", "#B0C4DE")
 
+#: Radius of a type no setting knows, in Å.
+DEFAULT_RADIUS = 1.5
+
+
+@dataclass(frozen=True)
+class AtomStyle:
+    """How atoms and bonds are drawn, as in VMD or OVITO."""
+
+    label: str
+    #: Fraction of the type's radius (a van der Waals radius) drawn.
+    radius_factor: float
+    show_bonds: bool
+
+
+#: The drawing styles, by the key saved in the settings. Radii are in Å
+#: in the scene, not pixels on screen: an atom keeps its size relative to
+#: its neighbours at every zoom, so the view no longer needs retuning
+#: each time the camera moves, and has no scale to tune: a type drawn
+#: larger or smaller is a matter of its radius.
+STYLES = {
+    "ball_and_stick": AtomStyle("Ball and stick", 0.3, show_bonds=True),
+    "space_filling": AtomStyle("Space filling", 1.0, show_bonds=False),
+}
+DEFAULT_STYLE = "ball_and_stick"
+
 
 @dataclass
 class DisplaySettings:
@@ -52,9 +77,10 @@ class DisplaySettings:
     radius_map: dict[str, float] = field(default_factory=dict)
     #: Bond cutoffs in Å, keyed "A-B" with the two types sorted.
     bond_map: dict[str, float] = field(default_factory=dict)
-    global_scale: float = 1.0
     global_bond_radius: float = 0.1
     bg_color: str = BG_CYCLE[0]
+    #: A key of `STYLES`.
+    style: str = DEFAULT_STYLE
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DisplaySettings:
@@ -63,9 +89,9 @@ class DisplaySettings:
             color_map=dict(data.get("color_map", {})),
             radius_map=dict(data.get("radius_map", {})),
             bond_map=dict(data.get("bond_map", {})),
-            global_scale=float(data.get("global_scale", 1.0)),
             global_bond_radius=float(data.get("global_bond_radius", 0.1)),
             bg_color=bg_color if bg_color in BG_CYCLE else BG_CYCLE[0],
+            style=style if (style := data.get("style")) in STYLES else DEFAULT_STYLE,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -73,10 +99,26 @@ class DisplaySettings:
             "color_map": dict(self.color_map),
             "radius_map": dict(self.radius_map),
             "bond_map": dict(self.bond_map),
-            "global_scale": self.global_scale,
             "global_bond_radius": self.global_bond_radius,
             "bg_color": self.bg_color,
+            "style": self.style,
         }
+
+    # ------------------------------------------------------------------
+    # Atom size
+    # ------------------------------------------------------------------
+
+    @property
+    def atom_style(self) -> AtomStyle:
+        return STYLES.get(self.style, STYLES[DEFAULT_STYLE])
+
+    def type_radius(self, atype: str | int) -> float:
+        """The radius set for `atype`, in Å, before the style's factor."""
+        return float(self.radius_map.get(str(atype).strip(), DEFAULT_RADIUS))
+
+    def drawn_radius(self, atype: str | int) -> float:
+        """The radius `atype` is drawn with, in Å in the scene."""
+        return self.type_radius(atype) * self.atom_style.radius_factor
 
     # ------------------------------------------------------------------
     # Background

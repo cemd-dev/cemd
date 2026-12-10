@@ -211,6 +211,9 @@ html_theme_options = {
     ],
 }
 
+# The icon of the GUI, read from the package so the two cannot drift apart.
+html_favicon = "../cemd/gui/icons/cemd.svg"
+
 html_show_sourcelink = False
 
 html_static_path = ["_static"]

@@ -70,6 +70,24 @@ That installs a ``cemd-gui`` command, which opens the interface:
 
    cemd-gui
 
+To open it from the applications menu rather than a terminal, add a
+launcher with the CEMD icon, once:
+
+.. code-block:: bash
+
+   cemd-gui --install-launcher
+
+pip cannot do this by itself: installing a package runs no code. On Linux
+this writes ``~/.local/share/applications/cemd.desktop`` and the icon, and
+CEMD shows up in the menu (Ubuntu: the *Show Applications* grid). On
+Windows it adds a Start menu shortcut, on macOS a ``CEMD.app`` in
+``~/Applications``.
+
+The launcher runs the Python of the environment it was installed from, so
+it works without activating that environment first. Run the command again
+from another environment to point the launcher there, and remove it with
+``cemd-gui --uninstall-launcher``.
+
 Developer Installation
 ----------------------
 

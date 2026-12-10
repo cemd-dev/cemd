@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
 import pytest
 
 from conftest import requires_packmol
@@ -56,9 +57,62 @@ def test_gui_package_is_importable():
 
 
 def test_entry_point_target_exists():
+    from cemd.gui.launcher import main as launcher_main
     from cemd.gui.main_window import main
 
-    assert callable(main)
+    assert callable(main) and callable(launcher_main)
+
+
+@pytest.mark.skipif(
+    not __import__("sys").platform.startswith("linux"), reason="Linux launcher"
+)
+def test_the_launcher_installs_and_uninstalls(tmp_path, monkeypatch, capsys):
+    from cemd.gui import launcher
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert launcher.main(["--install-launcher"]) == 0
+    desktop = tmp_path / "applications" / "cemd.desktop"
+    icon = tmp_path / "icons" / "hicolor" / "scalable" / "apps" / "cemd.svg"
+    entry = desktop.read_text()
+    # The absolute interpreter: a launcher gets no activated environment.
+    assert "-m cemd.gui" in entry and __import__("sys").executable in entry
+    assert f"Icon={icon}" in entry and icon.exists()
+
+    assert launcher.main(["--uninstall-launcher"]) == 0
+    assert not desktop.exists() and not icon.exists()
+
+
+def test_atoms_are_sized_in_angstroms_by_style():
+    from cemd.gui.display_settings import DisplaySettings
+
+    settings = DisplaySettings(radius_map={"O": 1.5})
+    assert settings.drawn_radius("O") == pytest.approx(1.5 * 0.3)
+    settings.style = "space_filling"
+    assert settings.drawn_radius("O") == pytest.approx(1.5)
+    assert not settings.atom_style.show_bonds
+    assert DisplaySettings.from_dict(settings.to_dict()).style == "space_filling"
+    # A style saved by a later version, mistyped, or since removed (the
+    # sticks), falls back.
+    assert DisplaySettings.from_dict({"style": "cartoon"}).style == "ball_and_stick"
+    assert DisplaySettings.from_dict({"style": "sticks"}).style == "ball_and_stick"
+
+
+def test_reset_gives_each_type_the_radius_of_its_element(qt_app):
+    from cemd.gui.ui.panels import FilterPanel
+
+    from conftest import make_water_system
+
+    panel = FilterPanel()
+    panel.refresh(make_water_system(), {}, {"O": 1.52, "H": 1.2})
+    # Ow and Hw are no element names: their masses say O and H.
+    assert panel.radius_spinboxes["Ow"].value() == 1.52
+    assert panel.radius_spinboxes["Hw"].value() == 1.2
+
+    panel.radius_spinboxes["Ow"].setValue(3.0)
+    panel.reset_to_config()
+    # It used to read the defaults from a path that does not exist, and
+    # set every radius to 1.0.
+    assert panel.radius_spinboxes["Ow"].value() == 1.52
 
 
 def test_main_window_opens(window):
@@ -92,7 +146,12 @@ def test_menu_bar_groups_the_actions(window):
     menu_actions = list(window.menuBar().actions())
     titles = [m.text() for m in menu_actions]
     assert set(titles) == {
-        "&File", "&Edit", "&Build", "&Transform", "&Analyze", "&View"
+        "&File",
+        "&Edit",
+        "&Build",
+        "&Transform",
+        "&Analyze",
+        "&View",
     }
 
     # Menu entries are the toolbar's own QAction objects, not copies, so
@@ -155,7 +214,7 @@ def test_every_writer_goes_through_userdata():
         if source.name == "_userdata.py":
             continue  # it resolves the legacy path on purpose, read-only
         text = source.read_text()
-        writes = 'open(' in text and '"w"' in text or "json.dump(" in text
+        writes = "open(" in text and '"w"' in text or "json.dump(" in text
         if writes and "_userdata" not in text:
             raise AssertionError(
                 f"{source.relative_to(package)} writes a file but does not use "
@@ -333,7 +392,7 @@ def test_filter_panel_counts_atoms_per_type(qt_app):
     from conftest import make_water_system
 
     panel = FilterPanel()
-    panel.refresh(make_water_system(), {}, {}, 1.0)
+    panel.refresh(make_water_system(), {}, {})
     assert "4 atoms of type Hw" in panel.checkboxes["Hw"].toolTip()
 
 
@@ -346,7 +405,7 @@ def test_a_color_change_refreshes_the_view_once(qt_app):
     from conftest import make_water_system
 
     panel = FilterPanel()
-    panel.refresh(make_water_system(), {}, {}, 1.0)
+    panel.refresh(make_water_system(), {}, {})
     emitted = []
     panel.type_changed.connect(emitted.append)
 
@@ -355,24 +414,24 @@ def test_a_color_change_refreshes_the_view_once(qt_app):
     assert emitted[0]["colors"]["Ow"] == "#00ff00"
 
 
-def test_slider_moves_refresh_the_view_after_a_burst(qt_app):
-    """Any move applies, not just a drag release, and a burst applies once."""
+def test_radius_steps_refresh_the_view_after_a_burst(qt_app):
+    """Every step applies, and a burst of them applies once."""
     from cemd.gui.ui.panels import FilterPanel
 
     from conftest import make_water_system
 
     panel = FilterPanel()
-    panel.refresh(make_water_system(), {}, {}, 1.0)
+    panel.refresh(make_water_system(), {}, {})
     emitted = []
     panel.type_changed.connect(emitted.append)
 
-    for value in (110, 120, 130):
-        panel.global_scale_slider.setValue(value)
+    for value in (1.6, 1.7, 1.8):
+        panel.radius_spinboxes["Ow"].setValue(value)
     assert emitted == []
 
     panel._emit_timer.timeout.emit()
     assert len(emitted) == 1
-    assert emitted[0]["global_scale"] == 130
+    assert emitted[0]["radii"]["Ow"] == pytest.approx(1.8)
 
 
 # ----------------------------------------------------------------------
@@ -741,16 +800,15 @@ def user_config_dir(tmp_path, monkeypatch):
     return tmp_path / "config"
 
 
-def test_saved_preferences_survive_a_session_with_no_structure(
-    qt_app, user_config_dir
-):
-    """Opening and closing the window used to reset the scale sliders' values."""
+def test_saved_preferences_survive_a_session_with_no_structure(qt_app, user_config_dir):
+    """Opening and closing the window used to reset the sliders' values."""
     import json
 
     from cemd.gui import _userdata, display_settings
     from cemd.gui.main_window import AtomViewerGUI
 
     saved = {
+        # Written by an earlier version, which had an atom scale: ignored.
         "global_scale": 1.5,
         "global_bond_radius": 0.25,
         "bg_color": "white",
@@ -759,12 +817,11 @@ def test_saved_preferences_survive_a_session_with_no_structure(
     _userdata.config_file().write_text(json.dumps(saved))
 
     window = AtomViewerGUI()
-    assert window.filter_panel.get_scale_value() == 1.5
     assert window.bond_manager.get_bond_radius() == 0.25
     window.save_global_to_json()
 
     reloaded = display_settings.load()
-    assert reloaded.global_scale == 1.5
+    assert "global_scale" not in reloaded.to_dict()
     assert reloaded.global_bond_radius == 0.25
     assert reloaded.bg_color == "white"
     assert reloaded.bond_map == {"Hw-Ow": 1.1}
@@ -823,8 +880,43 @@ def test_bond_panel_changes_reach_the_shared_settings(window, water_tab):
 
 def test_type_panel_changes_reach_the_shared_settings(window, water_tab):
     window._store_view_settings(
-        {"colors": {"Ow": "#ff0000"}, "radii": {"Ow": 2.0}, "global_scale": 130}
+        {"colors": {"Ow": "#ff0000"}, "radii": {"Ow": 2.0}, "style": "space_filling"}
     )
-    assert window.display.color_map["Ow"] == "#ff0000"
-    assert window.display.radius_map["Ow"] == 2.0
-    assert window.display.global_scale == 1.3
+    try:
+        assert window.display.color_map["Ow"] == "#ff0000"
+        assert window.display.radius_map["Ow"] == 2.0
+        assert window.display.style == "space_filling"
+    finally:
+        window.display.style = "ball_and_stick"
+
+
+def _brute_force_bonds(xyz, types, rules):
+    pairs = set()
+    names = [str(t) for t in types]
+    for i in range(len(xyz)):
+        for j in range(i + 1, len(xyz)):
+            cutoff = rules.get("-".join(sorted([names[i], names[j]])), 0)
+            if cutoff > 0 and np.linalg.norm(xyz[i] - xyz[j]) <= cutoff:
+                pairs.add(frozenset((i, j)))
+    return pairs
+
+
+def test_bond_search_matches_brute_force():
+    from cemd.gui.plotter_widget import AtomicPlotter
+
+    rng = np.random.default_rng(3)
+    # A dense cluster gives atoms with far more than 8 neighbours within
+    # the cutoff: the k-nearest search must widen until none is missed.
+    xyz = np.vstack([rng.random((150, 3)) * 12.0, rng.random((60, 3)) * 1.5])
+    types = rng.choice([1, 2, "O-x"], size=len(xyz)).astype(object)
+    types[types == "1"] = 1
+    # A pair exactly at its cutoff is bonded.
+    xyz[0], xyz[1] = (0.0, 0.0, 0.0), (1.25, 0.0, 0.0)
+    types[0], types[1] = 1, 2
+    rules = {"1-2": 1.25, "2-2": 2.0, "1-O-x": 1.8, "1-1": 0, "radius": "x"}
+
+    first, second = AtomicPlotter.find_bonds(xyz, types, rules)
+    found = set(map(frozenset, zip(first.tolist(), second.tolist())))
+    assert len(found) == len(first)  # no pair twice
+    assert found == _brute_force_bonds(xyz, types, rules)
+    assert frozenset((0, 1)) in found
